@@ -46,10 +46,12 @@ jobs:
           submodules: recursive
 
       - name: Install prerequisites
+        timeout-minutes: 15
         run: |
+          echo 'Acquire::Retries "5";' | sudo tee /etc/apt/apt.conf.d/80-retries >/dev/null
           sudo apt-get install ca-certificates -y
           sudo apt-get update -y
-          sudo apt-get install -y \
+          sudo apt-get install -y -o Acquire::Retries=5 \
             clang \
             cmake \
             curl \

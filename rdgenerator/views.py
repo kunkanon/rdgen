@@ -10,6 +10,8 @@ import re
 import requests
 import base64
 import json
+import shutil
+import time
 import uuid
 import pyzipper
 from django.conf import settings as _settings
@@ -25,6 +27,10 @@ logger = logging.getLogger(__name__)
 # only accept a UUID and a plain file name so "../" or absolute paths cannot escape png/ and exe/.
 _UUID_RE = re.compile(r'^[0-9a-fA-F-]{36}$')
 _NAME_RE = re.compile(r'^[\w.-]+$')
+_TERMINAL_RUN_STATUSES = frozenset({
+    'success', 'failure', 'cancelled', 'timed_out', 'skipped', 'action_required',
+})
+_DEFAULT_ARTIFACT_TTL_DAYS = 7
 
 def _safe_parts(uuid_val, filename):
     if not uuid_val or not _UUID_RE.match(uuid_val):
@@ -32,6 +38,55 @@ def _safe_parts(uuid_val, filename):
     if filename is not None and (not _NAME_RE.match(filename) or filename.startswith('.')):
         return False
     return True
+
+
+def _is_run_in_progress(status):
+    """True while GitHub Actions may still upload exe/png for this uuid."""
+    if not status:
+        return False
+    return status not in _TERMINAL_RUN_STATUSES
+
+
+def _delete_secrets_zips(my_uuid):
+    """Remove temp_zips matching uuid (same rules as /cleanzip)."""
+    temp_dir = os.path.join('temp_zips')
+    if not os.path.isdir(temp_dir):
+        return
+    for filename in os.listdir(temp_dir):
+        if my_uuid in filename and filename.endswith('.zip'):
+            file_path = os.path.join(temp_dir, filename)
+            try:
+                os.remove(file_path)
+                logger.info(f"Successfully deleted {file_path}")
+            except OSError as e:
+                logger.warning(f"Error deleting file: {e}")
+
+
+def _rmtree_uuid_dir(base, my_uuid):
+    """Delete base/{uuid} if it exists; returns True when removed."""
+    if not _UUID_RE.match(my_uuid):
+        return False
+    root = os.path.abspath(base)
+    target = os.path.abspath(os.path.join(root, my_uuid))
+    if not target.startswith(root + os.sep):
+        return False
+    if not os.path.isdir(target):
+        return False
+    shutil.rmtree(target)
+    logger.info(f"Removed artifact dir {target}")
+    return True
+
+
+def _purge_run_artifacts(my_uuid):
+    """Delete exe/png dirs, secret zips, and GithubRun row for uuid."""
+    removed = {
+        'exe': _rmtree_uuid_dir('exe', my_uuid),
+        'png': _rmtree_uuid_dir('png', my_uuid),
+    }
+    _delete_secrets_zips(my_uuid)
+    deleted_runs, _ = GithubRun.objects.filter(uuid=my_uuid).delete()
+    removed['github_run'] = deleted_runs
+    return removed
 
 
 def _norm_hex_color(value):
@@ -762,20 +817,104 @@ def cleanup_secrets(request):
     if not my_uuid:
         return HttpResponse("Missing UUID", status=400)
 
-    # 1. Find the files in your temp directory matching the UUID
-    temp_dir = os.path.join('temp_zips')
-    
-    # We look for any file starting with 'secrets_' and containing the uuid
-    for filename in os.listdir(temp_dir):
-        if my_uuid in filename and filename.endswith('.zip'):
-            file_path = os.path.join(temp_dir, filename)
-            try:
-                os.remove(file_path)
-                logger.info(f"Successfully deleted {file_path}")
-            except OSError as e:
-                logger.warning(f"Error deleting file: {e}")
-
+    _delete_secrets_zips(my_uuid)
     return HttpResponse("Cleanup successful", status=200)
+
+
+def cleanup_run(request):
+    """
+    Delete exe/{uuid}, png/{uuid}, matching secret zips, and the GithubRun row.
+    Skips while the run is still in progress (Actions may still upload).
+    """
+    if request.method != 'POST':
+        return JsonResponse({"ok": False, "error": "Method not allowed"}, status=405)
+    try:
+        data = json.loads(request.body or b'{}')
+    except json.JSONDecodeError:
+        return JsonResponse({"ok": False, "error": "Invalid JSON"}, status=400)
+
+    my_uuid = data.get('uuid')
+    if not my_uuid or not _UUID_RE.match(my_uuid):
+        return JsonResponse({"ok": False, "error": "Missing or invalid UUID"}, status=400)
+
+    try:
+        gh_run = GithubRun.objects.get(uuid=my_uuid)
+    except GithubRun.DoesNotExist:
+        gh_run = None
+
+    if gh_run and _is_run_in_progress(gh_run.status):
+        return JsonResponse({
+            "ok": False,
+            "error": "Run still in progress",
+            "status": gh_run.status,
+        }, status=409)
+
+    removed = _purge_run_artifacts(my_uuid)
+    return JsonResponse({"ok": True, "uuid": my_uuid, "removed": removed})
+
+
+def cleanup_stale(request):
+    """
+    TTL sweep for orphan/leftover artifact dirs under exe/ and png/.
+    Default age: RDGEN_ARTIFACT_TTL_DAYS (7). Skips in-progress GithubRun uuids.
+    """
+    if request.method != 'POST':
+        return JsonResponse({"ok": False, "error": "Method not allowed"}, status=405)
+    try:
+        data = json.loads(request.body or b'{}')
+    except json.JSONDecodeError:
+        data = {}
+
+    try:
+        default_ttl = int(os.environ.get('RDGEN_ARTIFACT_TTL_DAYS', _DEFAULT_ARTIFACT_TTL_DAYS))
+    except ValueError:
+        default_ttl = _DEFAULT_ARTIFACT_TTL_DAYS
+    try:
+        max_age_days = int(data.get('max_age_days', default_ttl))
+    except (TypeError, ValueError):
+        max_age_days = default_ttl
+    if max_age_days < 0:
+        max_age_days = 0
+
+    cutoff = time.time() - (max_age_days * 86400)
+    purged = []
+    skipped = []
+
+    seen = set()
+    for base in ('exe', 'png'):
+        if not os.path.isdir(base):
+            continue
+        for name in os.listdir(base):
+            if name in seen or not _UUID_RE.match(name):
+                continue
+            seen.add(name)
+            path = os.path.join(base, name)
+            try:
+                mtime = os.path.getmtime(path)
+            except OSError:
+                continue
+            if mtime > cutoff:
+                skipped.append({"uuid": name, "reason": "too_new"})
+                continue
+
+            try:
+                gh_run = GithubRun.objects.get(uuid=name)
+            except GithubRun.DoesNotExist:
+                gh_run = None
+
+            if gh_run and _is_run_in_progress(gh_run.status):
+                skipped.append({"uuid": name, "reason": "in_progress", "status": gh_run.status})
+                continue
+
+            removed = _purge_run_artifacts(name)
+            purged.append({"uuid": name, "removed": removed})
+
+    return JsonResponse({
+        "ok": True,
+        "max_age_days": max_age_days,
+        "purged": purged,
+        "skipped": skipped,
+    })
 
 def get_zip(request):
     filename = request.GET['filename']

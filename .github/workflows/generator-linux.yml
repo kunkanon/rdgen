@@ -472,9 +472,10 @@ jobs:
             --volume "/opt/artifacts:/opt/artifacts"
           shell: /bin/bash
           install: |
+            echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries
             apt-get update -y
             echo -e "installing deps"
-            apt-get install -y \
+            apt-get install -y -o Acquire::Retries=5 \
                build-essential \
                clang \
                cmake \
@@ -1207,9 +1208,10 @@ jobs:
             --volume "/opt/artifacts:/opt/artifacts"
           shell: /bin/bash
           install: |
+            echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries
             apt-get update -y
             echo -e "installing deps"
-            apt-get install -y \
+            apt-get install -y -o Acquire::Retries=5 \
                build-essential \
                clang \
                cmake \
@@ -1716,8 +1718,9 @@ jobs:
             --volume "${PWD}:/workspace"
           shell: /bin/bash
           install: |
+            echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries
             apt-get update -y
-            apt-get install -y git flatpak flatpak-builder
+            apt-get install -y -o Acquire::Retries=5 git flatpak flatpak-builder
           run: |
             # Flatpak app IDs are reverse-DNS without spaces, and the two seds
             # below would re-match an inserted name containing "RustDesk"

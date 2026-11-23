@@ -36,6 +36,8 @@ urlpatterns = [
     url(r'^save_custom_client',views.save_custom_client),
     url(r'^get_zip',views.get_zip),
     url(r'^cleanzip',views.cleanup_secrets),
+    url(r'^cleanup_run$',views.cleanup_run),
+    url(r'^cleanup_stale$',views.cleanup_stale),
     # JSON API endpoints
     url(r'^api/generate$',api_views.api_generate),
     url(r'^api/status$',api_views.api_status),
