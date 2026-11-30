@@ -78,6 +78,13 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
+
+      - name: Preserve rdgen patches
+        shell: bash
+        run: |
+          mkdir -p "${{ runner.temp }}/rdgen-patches"
+          cp -a .github/patches/. "${{ runner.temp }}/rdgen-patches/"
+
         
       - uses: actions/download-artifact@v8
         with:
@@ -289,6 +296,7 @@ jobs:
             python allowCustom.py
             Invoke-WebRequest -Uri https://raw.githubusercontent.com/bryangerlach/rdgen/refs/heads/master/.github/patches/forcePresetPassword.py -OutFile forcePresetPassword.py
             python forcePresetPassword.py
+            python "${{ runner.temp }}/rdgen-patches/requireLoginForIdConnect.py"
 
       - name: Install LLVM and Clang
         uses: KyleMayes/install-llvm-action@v2

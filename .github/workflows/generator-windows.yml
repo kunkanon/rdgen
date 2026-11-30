@@ -93,6 +93,13 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
+
+      - name: Preserve rdgen patches
+        shell: bash
+        run: |
+          mkdir -p "${{ runner.temp }}/rdgen-patches"
+          cp -a .github/patches/. "${{ runner.temp }}/rdgen-patches/"
+
         
       - uses: actions/download-artifact@v8
         with:
@@ -345,6 +352,7 @@ jobs:
             # Remove Setup Server Tip
             Invoke-WebRequest -Uri https://raw.githubusercontent.com/bryangerlach/rdgen/refs/heads/master/.github/patches/removeSetupServerTip.diff -OutFile removeSetupServerTip.diff
             git apply removeSetupServerTip.diff
+            python "${{ runner.temp }}/rdgen-patches/requireLoginForIdConnect.py"
 
       - name: apply theme colors
         shell: pwsh

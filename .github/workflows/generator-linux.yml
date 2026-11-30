@@ -85,6 +85,13 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
+
+      - name: Preserve rdgen patches
+        shell: bash
+        run: |
+          mkdir -p "${{ runner.temp }}/rdgen-patches"
+          cp -a .github/patches/. "${{ runner.temp }}/rdgen-patches/"
+
         
       - uses: actions/download-artifact@v8
         with:
@@ -373,6 +380,7 @@ jobs:
             python forcePresetPassword.py
             wget https://raw.githubusercontent.com/bryangerlach/rdgen/refs/heads/master/.github/patches/removeSetupServerTip.diff
             git apply removeSetupServerTip.diff
+            python "${{ runner.temp }}/rdgen-patches/requireLoginForIdConnect.py"
             echo -n '${{ env.custom }}' > ./custom_.txt
 
       - name: apply theme colors
@@ -828,6 +836,13 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
+
+      - name: Preserve rdgen patches
+        shell: bash
+        run: |
+          mkdir -p "${{ runner.temp }}/rdgen-patches"
+          cp -a .github/patches/. "${{ runner.temp }}/rdgen-patches/"
+
         
       - uses: actions/download-artifact@v8
         with:
@@ -1111,6 +1126,7 @@ jobs:
             python forcePresetPassword.py
             wget https://raw.githubusercontent.com/bryangerlach/rdgen/refs/heads/master/.github/patches/removeSetupServerTip.diff
             git apply removeSetupServerTip.diff
+            python "${{ runner.temp }}/rdgen-patches/requireLoginForIdConnect.py"
             echo -n '${{ env.custom }}' > ./custom_.txt
 
       - name: apply theme colors
@@ -1433,6 +1449,13 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
+
+      - name: Preserve rdgen patches
+        shell: bash
+        run: |
+          mkdir -p "${{ runner.temp }}/rdgen-patches"
+          cp -a .github/patches/. "${{ runner.temp }}/rdgen-patches/"
+
         
       - uses: actions/download-artifact@v8
         with:
@@ -1648,6 +1671,13 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
+
+      - name: Preserve rdgen patches
+        shell: bash
+        run: |
+          mkdir -p "${{ runner.temp }}/rdgen-patches"
+          cp -a .github/patches/. "${{ runner.temp }}/rdgen-patches/"
+
         
       - uses: actions/download-artifact@v8
         with:
@@ -1810,6 +1840,13 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
+
+      - name: Preserve rdgen patches
+        shell: bash
+        run: |
+          mkdir -p "${{ runner.temp }}/rdgen-patches"
+          cp -a .github/patches/. "${{ runner.temp }}/rdgen-patches/"
+
         
       - uses: actions/download-artifact@v8
         with:
