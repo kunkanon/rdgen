@@ -155,11 +155,12 @@ jobs:
       - name: Install dependencies
         uses: nick-fields/retry@v4
         with:
-          timeout_minutes: 15
+          timeout_minutes: 40
           max_attempts: 3
           retry_wait_seconds: 30
           shell: bash
           command: |
+            echo 'Acquire::Retries "5";' | sudo tee /etc/apt/apt.conf.d/80-retries >/dev/null
             sudo apt-get update
             sudo apt-get install -y \
                  clang \
