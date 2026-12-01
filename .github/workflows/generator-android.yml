@@ -282,11 +282,15 @@ jobs:
             vcpkg-android-${{ env.VCPKG_COMMIT_ID }}-
 
       - name: Setup vcpkg
-        uses: lukka/run-vcpkg@v11
+        uses: Wandalen/wretry.action@v3.8.0
         with:
-          vcpkgDirectory: /opt/artifacts/vcpkg
-          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
-          doNotCache: false
+          action: lukka/run-vcpkg@v11
+          with: |
+            vcpkgDirectory: /opt/artifacts/vcpkg
+            vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+            doNotCache: false
+          attempt_limit: 3
+          attempt_delay: 20000
 
       - name: Install vcpkg dependencies
         run: |
