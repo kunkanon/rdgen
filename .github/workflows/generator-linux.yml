@@ -490,13 +490,13 @@ jobs:
             --volume "/opt/artifacts:/opt/artifacts"
           shell: /bin/bash
           install: |
-            echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries
+            echo 'Acquire::Retries "5"; Acquire::http::Timeout "30"; Acquire::https::Timeout "30";' > /etc/apt/apt.conf.d/80-retries
             # Bionic is still on archive/ports (not old-releases). Retry with known-good mirrors if update fails.
             if ! apt-get update -y; then
               arch="$(dpkg --print-architecture 2>/dev/null || uname -m)"
               case "$arch" in
-                aarch64|arm64) mirror="http://ports.ubuntu.com/ubuntu-ports" ;;
-                *) mirror="http://archive.ubuntu.com/ubuntu" ;;
+                aarch64|arm64) mirror="https://ports.ubuntu.com/ubuntu-ports" ;;
+                *) mirror="https://archive.ubuntu.com/ubuntu" ;;
               esac
               printf 'deb %s bionic main restricted universe multiverse\n' "$mirror" > /etc/apt/sources.list
               printf 'deb %s bionic-updates main restricted universe multiverse\n' "$mirror" >> /etc/apt/sources.list
@@ -1246,13 +1246,13 @@ jobs:
             --volume "/opt/artifacts:/opt/artifacts"
           shell: /bin/bash
           install: |
-            echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries
+            echo 'Acquire::Retries "5"; Acquire::http::Timeout "30"; Acquire::https::Timeout "30";' > /etc/apt/apt.conf.d/80-retries
             # Bionic is still on archive/ports (not old-releases). Retry with known-good mirrors if update fails.
             if ! apt-get update -y; then
               arch="$(dpkg --print-architecture 2>/dev/null || uname -m)"
               case "$arch" in
-                aarch64|arm64) mirror="http://ports.ubuntu.com/ubuntu-ports" ;;
-                *) mirror="http://archive.ubuntu.com/ubuntu" ;;
+                aarch64|arm64) mirror="https://ports.ubuntu.com/ubuntu-ports" ;;
+                *) mirror="https://archive.ubuntu.com/ubuntu" ;;
               esac
               printf 'deb %s bionic main restricted universe multiverse\n' "$mirror" > /etc/apt/sources.list
               printf 'deb %s bionic-updates main restricted universe multiverse\n' "$mirror" >> /etc/apt/sources.list
@@ -1781,13 +1781,13 @@ jobs:
             --volume "${PWD}:/workspace"
           shell: /bin/bash
           install: |
-            echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries
+            echo 'Acquire::Retries "5"; Acquire::http::Timeout "30"; Acquire::https::Timeout "30";' > /etc/apt/apt.conf.d/80-retries
             # Prefer stock mirrors; rewrite only if apt update fails (do not use old-releases for still-hosted suites).
             if ! apt-get update -y; then
               arch="$(dpkg --print-architecture 2>/dev/null || uname -m)"
               case "$arch" in
-                aarch64|arm64) mirror="http://ports.ubuntu.com/ubuntu-ports" ;;
-                *) mirror="http://archive.ubuntu.com/ubuntu" ;;
+                aarch64|arm64) mirror="https://ports.ubuntu.com/ubuntu-ports" ;;
+                *) mirror="https://archive.ubuntu.com/ubuntu" ;;
               esac
               # Flatpak job uses ubuntu22.04 (jammy).
               printf 'deb %s jammy main restricted universe multiverse\n' "$mirror" > /etc/apt/sources.list
