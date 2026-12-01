@@ -537,6 +537,7 @@ jobs:
             wget https://raw.githubusercontent.com/bryangerlach/rdgen/refs/heads/master/.github/patches/removeSetupServerTip.diff
             git apply removeSetupServerTip.diff
             python "${{ runner.temp }}/rdgen-patches/requireLoginForIdConnect.py"
+            python "${{ runner.temp }}/rdgen-patches/gateLocalPeersBehindLogin.py"
             echo -n '${{ env.custom }}' > ./custom_.txt
 
       - name: apply theme colors

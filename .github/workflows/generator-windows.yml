@@ -357,6 +357,7 @@ jobs:
             Invoke-WebRequest -Uri https://raw.githubusercontent.com/bryangerlach/rdgen/refs/heads/master/.github/patches/removeSetupServerTip.diff -OutFile removeSetupServerTip.diff
             git apply removeSetupServerTip.diff
             python "${{ runner.temp }}/rdgen-patches/requireLoginForIdConnect.py"
+            python "${{ runner.temp }}/rdgen-patches/gateLocalPeersBehindLogin.py"
 
       - name: apply theme colors
         shell: pwsh

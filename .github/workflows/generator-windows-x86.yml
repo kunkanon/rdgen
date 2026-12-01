@@ -301,6 +301,7 @@ jobs:
             Invoke-WebRequest -Uri https://raw.githubusercontent.com/bryangerlach/rdgen/refs/heads/master/.github/patches/forcePresetPassword.py -OutFile forcePresetPassword.py
             python forcePresetPassword.py
             python "${{ runner.temp }}/rdgen-patches/requireLoginForIdConnect.py"
+            python "${{ runner.temp }}/rdgen-patches/gateLocalPeersBehindLogin.py"
 
       - name: Install LLVM and Clang
         uses: KyleMayes/install-llvm-action@v2
