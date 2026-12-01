@@ -491,6 +491,12 @@ jobs:
           shell: /bin/bash
           install: |
             echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries
+            # Ubuntu 18.04 is EOL; archive/security mirrors time out — use old-releases.
+            sed -i -e 's|http://archive.ubuntu.com/ubuntu|http://old-releases.ubuntu.com/ubuntu|g' \
+                   -e 's|http://security.ubuntu.com/ubuntu|http://old-releases.ubuntu.com/ubuntu|g' \
+                   -e 's|https://archive.ubuntu.com/ubuntu|http://old-releases.ubuntu.com/ubuntu|g' \
+                   -e 's|https://security.ubuntu.com/ubuntu|http://old-releases.ubuntu.com/ubuntu|g' \
+                   /etc/apt/sources.list || true
             apt-get update -y
             echo -e "installing deps"
             apt-get install -y -o Acquire::Retries=5 \
@@ -1236,6 +1242,12 @@ jobs:
           shell: /bin/bash
           install: |
             echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries
+            # Ubuntu 18.04 is EOL; archive/security mirrors time out — use old-releases.
+            sed -i -e 's|http://archive.ubuntu.com/ubuntu|http://old-releases.ubuntu.com/ubuntu|g' \
+                   -e 's|http://security.ubuntu.com/ubuntu|http://old-releases.ubuntu.com/ubuntu|g' \
+                   -e 's|https://archive.ubuntu.com/ubuntu|http://old-releases.ubuntu.com/ubuntu|g' \
+                   -e 's|https://security.ubuntu.com/ubuntu|http://old-releases.ubuntu.com/ubuntu|g' \
+                   /etc/apt/sources.list || true
             apt-get update -y
             echo -e "installing deps"
             apt-get install -y -o Acquire::Retries=5 \
@@ -1760,6 +1772,12 @@ jobs:
           shell: /bin/bash
           install: |
             echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries
+            # Ubuntu 18.04 is EOL; archive/security mirrors time out — use old-releases.
+            sed -i -e 's|http://archive.ubuntu.com/ubuntu|http://old-releases.ubuntu.com/ubuntu|g' \
+                   -e 's|http://security.ubuntu.com/ubuntu|http://old-releases.ubuntu.com/ubuntu|g' \
+                   -e 's|https://archive.ubuntu.com/ubuntu|http://old-releases.ubuntu.com/ubuntu|g' \
+                   -e 's|https://security.ubuntu.com/ubuntu|http://old-releases.ubuntu.com/ubuntu|g' \
+                   /etc/apt/sources.list || true
             apt-get update -y
             apt-get install -y -o Acquire::Retries=5 git flatpak flatpak-builder
           run: |

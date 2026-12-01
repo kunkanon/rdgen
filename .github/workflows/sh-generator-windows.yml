@@ -504,7 +504,22 @@ jobs:
           mv ./flutter/build/windows/x64/runner/Release ./rustdesk
  
           # Download usbmmidd_v2.zip and extract it to ./rustdesk
-          Invoke-WebRequest -Uri https://github.com/rustdesk-org/rdev/releases/download/usbmmidd_v2/usbmmidd_v2.zip -OutFile usbmmidd_v2.zip
+          # GitHub release CDN occasionally returns jwt:expired (618); retry with backoff.
+          $usbUrl = 'https://github.com/rustdesk-org/rdev/releases/download/usbmmidd_v2/usbmmidd_v2.zip'
+          $ok = $false
+          foreach ($attempt in 1..5) {
+            try {
+              if (Test-Path usbmmidd_v2.zip) { Remove-Item usbmmidd_v2.zip -Force }
+              Invoke-WebRequest -Uri $usbUrl -OutFile usbmmidd_v2.zip -UseBasicParsing
+              if ((Get-Item usbmmidd_v2.zip).Length -lt 1000) { throw "usbmmidd_v2.zip too small" }
+              $ok = $true
+              break
+            } catch {
+              Write-Host "usbmmidd download attempt $attempt failed: $($_.Exception.Message)"
+              Start-Sleep -Seconds ([Math]::Min(60, 5 * $attempt))
+            }
+          }
+          if (-not $ok) { throw "Failed to download usbmmidd_v2.zip after retries" }
           Expand-Archive usbmmidd_v2.zip -DestinationPath . -Force
           Remove-Item -Path usbmmidd_v2\Win32 -Recurse
           Remove-Item -Path "usbmmidd_v2\deviceinstaller64.exe", "usbmmidd_v2\deviceinstaller.exe", "usbmmidd_v2\usbmmidd.bat"

@@ -496,7 +496,27 @@ jobs:
           mv ./target/${{ matrix.job.target }}/release/rustdesk.exe ./Release/rustdesk.exe
           curl -LJ -o ./Release/sciter.dll https://github.com/c-smile/sciter-sdk/raw/master/bin.win/x32/sciter.dll
           echo "output_folder=./Release" >> $GITHUB_OUTPUT
-          curl -LJ -o ./usbmmidd_v2.zip https://github.com/rustdesk-org/rdev/releases/download/usbmmidd_v2/usbmmidd_v2.zip
+          # GitHub release CDN occasionally returns jwt:expired / tiny HTML; retry with backoff.
+          usbUrl='https://github.com/rustdesk-org/rdev/releases/download/usbmmidd_v2/usbmmidd_v2.zip'
+          ok=0
+          for attempt in 1 2 3 4 5; do
+            rm -f ./usbmmidd_v2.zip
+            if curl -fLJ -o ./usbmmidd_v2.zip "$usbUrl"; then
+              sz=$(wc -c < ./usbmmidd_v2.zip | tr -d ' ')
+              if [ "$sz" -ge 1000 ] && unzip -t ./usbmmidd_v2.zip >/dev/null 2>&1; then
+                ok=1
+                break
+              fi
+              echo "usbmmidd download attempt $attempt: file too small or invalid zip (size=$sz)"
+            else
+              echo "usbmmidd download attempt $attempt: curl failed"
+            fi
+            sleep $((5 * attempt))
+          done
+          if [ "$ok" -ne 1 ]; then
+            echo "Failed to download usbmmidd_v2.zip after retries"
+            exit 1
+          fi
           unzip usbmmidd_v2.zip
           # Do not remove x64 files, because the user may run the 32bit version on a 64bit system.
           # Do not remove ./usbmmidd_v2/deviceinstaller64.exe, as x86 exe cannot install and uninstall drivers when running on x64,
