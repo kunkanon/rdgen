@@ -17,6 +17,7 @@ import pyzipper
 from django.conf import settings as _settings
 from django.db.models import Q
 from .forms import GenerateForm, HEX_COLOR_RE
+from .advanced_keys import ADVANCED_KEYS
 from .models import GithubRun
 from PIL import Image
 from urllib.parse import quote
@@ -192,6 +193,9 @@ def generate_custom_client(params, full_url):
     themeSurfaceDark = _norm_hex_color(params.get('themeSurfaceDark', ''))
     themeMeColor = _norm_hex_color(params.get('themeMeColor', ''))
     passApproveMode = params.get('passApproveMode', 'password-click')
+    verificationMethod = params.get('verificationMethod') or 'use-both-passwords'
+    if verificationMethod not in ('use-temporary-password', 'use-permanent-password', 'use-both-passwords'):
+        verificationMethod = 'use-both-passwords'
     denyLan = params.get('denyLan', False)
     enableDirectIP = params.get('enableDirectIP', False)
     autoClose = params.get('autoClose', False)
@@ -276,6 +280,7 @@ def generate_custom_client(params, full_url):
     decodedCustom['override-settings'] = {}
     decodedCustom['default-settings'] = {}
     override = decodedCustom['override-settings']
+    default = decodedCustom['default-settings']
 
     # Remove the "Powered by <app>" link entirely. RustDesk ships a built-in
     # option for this that BOTH the Flutter UI (loadPowered) and the Sciter UI
@@ -318,6 +323,8 @@ def generate_custom_client(params, full_url):
         enableBlockingInput = enableRemoteModi = False
         enablePrinter = enableCamera = enableTerminal = False
 
+    default['verification-method'] = verificationMethod
+
     override['access-mode'] = permissionsType
     override['enable-keyboard'] = 'Y' if enableKeyboard else 'N'
     override['enable-clipboard'] = 'Y' if enableClipboard else 'N'
@@ -329,12 +336,12 @@ def generate_custom_client(params, full_url):
     override['enable-block-input'] = 'Y' if enableBlockingInput else 'N'
     override['allow-remote-config-modification'] = 'Y' if enableRemoteModi else 'N'
     override['direct-server'] = 'Y' if enableDirectIP else 'N'
-    # A baked permanent password is authoritative: make it the permanent
-    # password method instead of silently leaving "both passwords" enabled.
-    override['verification-method'] = 'use-permanent-password' if permPass else 'use-both-passwords'
-    # hide_cm() only returns true with approve-mode=password and a permanent
-    # password, so do not advertise the feature when it cannot work.
-    effective_hidecm = bool(hidecm and permPass)
+    # hide_cm() only returns true with approve-mode=password,
+    # verification-method=use-permanent-password and a permanent password, so do
+    # not advertise the feature when it cannot work.
+    effective_hidecm = bool(
+        hidecm and permPass and verificationMethod == 'use-permanent-password'
+    )
     override['approve-mode'] = 'password' if effective_hidecm else passApproveMode
     override['allow-hide-cm'] = 'Y' if effective_hidecm else 'N'
     override['allow-remove-wallpaper'] = 'Y' if removeWallpaper else 'N'
@@ -571,7 +578,10 @@ def generator_view(request):
     else:
         form = GenerateForm()
     #return render(request, 'maintenance.html')
-    return render(request, 'generator.html', {'form': form})
+    return render(request, 'generator.html', {
+        'form': form,
+        'advanced_keys': ADVANCED_KEYS,
+    })
 
 
 def _expected_files_for_platform(filename, platform):
