@@ -461,7 +461,9 @@ def generate_custom_client(params, full_url):
         "inputs":{
             "version":version,
             "app_version":app_version,
-            "zip_url":zip_url
+            "zip_url":zip_url,
+            # Shown in Actions run-name so Agent vs Connect (etc.) are distinguishable.
+            "appname": appname_display,
         },
         "return_run_details": True
     } 

@@ -1,5 +1,5 @@
 name: Custom Android Client Generator
-run-name: Custom Android Client Generator
+run-name: "${{ inputs.appname || 'Custom' }} — Android Client Generator"
 on: 
   workflow_dispatch:
     inputs:
@@ -15,6 +15,11 @@ on:
         type: string
       app_version:
         description: 'custom app version string (overrides build version)'
+        required: false
+        default: ''
+        type: string
+      appname:
+        description: 'App label (e.g. Tidrax Agent / Tidrax Connect)'
         required: false
         default: ''
         type: string

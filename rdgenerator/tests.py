@@ -123,7 +123,10 @@ class GeneratorViewTests(TestCase):
             }, HTTP_HOST='127.0.0.1')
 
         post.assert_called_once()
-        zip_url = json.loads(post.call_args.kwargs['json']['inputs']['zip_url'])
+        dispatch_inputs = post.call_args.kwargs['json']['inputs']
+        # Default when form omits appname — used by workflow run-name.
+        self.assertEqual(dispatch_inputs['appname'], 'rustdesk')
+        zip_url = json.loads(dispatch_inputs['zip_url'])
         self.assertEqual(zip_url['url'], 'https://rdgen.example.com')
 
         # The generated custom_.txt must hide RustDesk's "Powered by" link
