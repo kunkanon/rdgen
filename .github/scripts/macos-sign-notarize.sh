@@ -57,10 +57,36 @@ sign_app() {
     "$app_path"
 
   echo "Verifying signature..."
-  "$RCODESIGN_BIN" verify "$app_path" --verbose
+  # `rcodesign verify` only accepts Mach-O files, not bundles: check the main
+  # executable with it, and the whole bundle with codesign / print-signature-info.
+  local main_exe
+  if main_exe="$(bundle_main_executable "$app_path")" && [[ -f "$main_exe" ]]; then
+    "$RCODESIGN_BIN" verify "$main_exe" --verbose
+  else
+    echo "Could not resolve the main executable of $app_path" >&2
+    exit 1
+  fi
+  "$RCODESIGN_BIN" print-signature-info "$app_path" >/dev/null 2>&1 \
+    || echo "warning: could not read signature info from $app_path"
   codesign --verify --deep --strict --verbose=2 "$app_path"
   spctl -a -vv "$app_path" 2>&1 || true
   echo "App signed successfully."
+}
+
+# Print the path of the main Mach-O executable inside an .app bundle.
+bundle_main_executable() {
+  local app_path="$1"
+  local plist="$app_path/Contents/Info.plist"
+  local exe
+  [[ -f "$plist" ]] || return 1
+  exe="$(python3 - "$plist" <<'PY'
+import plistlib, sys
+with open(sys.argv[1], 'rb') as f:
+    print(plistlib.load(f).get('CFBundleExecutable', ''))
+PY
+)"
+  [[ -n "$exe" ]] || return 1
+  printf '%s\n' "$app_path/Contents/MacOS/$exe"
 }
 
 notarize_dmg() {
@@ -83,8 +109,12 @@ notarize_dmg() {
     --staple \
     "$dmg_path"
 
-  echo "Verifying stapled ticket..."
-  "$RCODESIGN_BIN" verify "$dmg_path" --verbose
+  # notary-submit --wait already fails when Apple rejects the DMG. These checks
+  # are informational: `rcodesign verify` rejects non-Mach-O files such as DMGs.
+  echo "Stapled ticket / signature info:"
+  "$RCODESIGN_BIN" print-signature-info "$dmg_path" >/dev/null 2>&1 \
+    || echo "warning: could not read signature info from $dmg_path"
+  xcrun stapler validate "$dmg_path" 2>&1 || echo "warning: stapler validate did not pass"
   spctl -a -vv -t open --context context:primary-signature "$dmg_path" 2>&1 || true
   echo "DMG notarized and stapled successfully."
 }
