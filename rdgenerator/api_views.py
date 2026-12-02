@@ -3,7 +3,7 @@ import os
 import re
 from django.http import JsonResponse
 from django.conf import settings as _settings
-from .forms import HEX_COLOR_RE
+from .forms import HEX_COLOR_RE, BUNDLE_ID_RE
 from .views import generate_custom_client, get_full_url, _get_run_status, _UUID_RE
 
 
@@ -31,7 +31,7 @@ BOOL_FIELDS = [
 # Optional string fields (no validation needed, just accept as-is)
 OPTIONAL_STR_FIELDS = [
     'sh_secret_field', 'serverIP', 'serverPort', 'key', 'apiServer', 'urlLink', 'downloadLink',
-    'appname', 'compname', 'androidappid', 'permanentPassword',
+    'appname', 'bundleid', 'compname', 'androidappid', 'permanentPassword',
     'defaultManual', 'overrideManual',
     'iconbase64', 'logobase64', 'privacybase64',
     'update_public_key',
@@ -106,6 +106,14 @@ def validate_generate_params(data):
                 'Contains characters unsupported in build scripts '
                 '(& \\ | \' " $ `, newlines).'
             )
+
+    # macOS bundle id is written into Info.plist and the Xcode project.
+    bundleid = cleaned.get('bundleid', '')
+    if bundleid and not BUNDLE_ID_RE.match(bundleid):
+        errors['bundleid'] = (
+            'Use a reverse-DNS identifier such as com.tidrax.rust.connect '
+            '(letters, digits, hyphens and dots only).'
+        )
 
     # Theme colors flow into Dart 0xAARRGGBB literals in the workflow patch.
     # Accept #RRGGBB/RRGGBB and store the canonical form; blank = stock.

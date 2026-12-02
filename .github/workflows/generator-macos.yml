@@ -183,10 +183,16 @@ jobs:
           cp ./flutter/macos/Runner/Info.plist ./flutter/macos/Runner/Info.plist.bak
           cp ./flutter/macos/Runner/Configs/AppInfo.xcconfig ./flutter/macos/Runner/Configs/AppInfo.xcconfig.bak
 
-          # Stable, valid bundle identifier (no spaces). TCC/Screen Recording
-          # permissions are tied to this + the signing identity, so it MUST be
-          # stable and unique across builds for the grant to persist.
-          BUNDLE_ID="com.tidrax.remote"
+          # Per-product bundle identifier (from the generator config). TCC
+          # (Screen Recording / Accessibility) keys grants on this ID, so every
+          # product (Connect, Agent, ...) MUST have its own. Never fall back to
+          # a shared value: two apps with the same ID share one permission row.
+          BUNDLE_ID="${{ env.bundleid }}"
+          if [ -z "$BUNDLE_ID" ]; then
+            echo "::error::bundleid is empty; refusing to build with a shared macOS bundle identifier"
+            exit 1
+          fi
+          echo "Using macOS bundle identifier: $BUNDLE_ID"
           PLIST="./flutter/macos/Runner/Info.plist"
 
           # MACSTUFF Update Info.plist via PlistBuddy (robust; key/string span two lines)

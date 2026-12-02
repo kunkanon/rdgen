@@ -16,6 +16,10 @@ UNSAFE_NAME_CHARS = re.compile(r'[&\\|\'"$`\r\n]')
 # only ever forward a canonical #RRGGBB (blank means "stock RustDesk colour").
 HEX_COLOR_RE = re.compile(r'^#?[0-9A-Fa-f]{6}$')
 
+# macOS bundle identifier (reverse-DNS). Interpolated into sed scripts and
+# plist values by generator-macos.yml, so keep it to a strict character set.
+BUNDLE_ID_RE = re.compile(r'^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$')
+
 class GenerateForm(forms.Form):
     sh_secret_field = forms.CharField(required=False)
     #Platform
@@ -69,6 +73,9 @@ class GenerateForm(forms.Form):
     urlLink = forms.CharField(label="Custom URL for links", required=False)
     downloadLink = forms.CharField(label="Custom URL for downloading new versions", required=False)
     compname = forms.CharField(label="Company name",required=False)
+    bundleid = forms.CharField(
+        label="macOS bundle identifier (e.g. com.tidrax.rust.connect; blank = derived from App Name)",
+        required=False)
 
     #Visual
     iconfile = forms.FileField(label="Custom App Icon (in .png format)", required=False, widget=forms.FileInput(attrs={'accept': 'image/png'}))
@@ -185,6 +192,14 @@ class GenerateForm(forms.Form):
 
     def clean_compname(self):
         return self._reject_unsafe_name_chars('compname')
+
+    def clean_bundleid(self):
+        value = (self.cleaned_data.get('bundleid') or '').strip()
+        if value and not BUNDLE_ID_RE.match(value):
+            raise forms.ValidationError(
+                "Use a reverse-DNS identifier such as com.tidrax.rust.connect "
+                "(letters, digits, hyphens and dots only).")
+        return value
 
     def clean_verificationMethod(self):
         return self.cleaned_data.get('verificationMethod') or 'use-both-passwords'

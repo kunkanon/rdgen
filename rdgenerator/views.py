@@ -176,6 +176,11 @@ def generate_custom_client(params, full_url):
     if not appname_display:
         appname_display = "rustdesk"
     appname = re.sub(r"[:|\\/]", "", appname_display).replace(" ", "")
+    # macOS bundle id: unique per product so TCC (Screen Recording /
+    # Accessibility) grants do not collide. Blank = derived from the app name.
+    bundleid = (params.get('bundleid') or '').strip()
+    if not bundleid:
+        bundleid = "com.tidrax.rust." + (re.sub(r'[^a-z0-9]', '', appname.lower()) or "app")
     filename = params.get('exename', 'rustdesk')
     compname = params.get('compname', '')
     if not compname:
@@ -425,6 +430,7 @@ def generate_custom_client(params, full_url):
         "privacylink_uuid":privacylink_uuid,
         "privacylink_file":privacylink_file,
         "appname":appname,
+        "bundleid":bundleid,
         "genurl":_settings.GENURL,
         "themeColor": themeColor,
         "themeSurfaceLight": themeSurfaceLight,
