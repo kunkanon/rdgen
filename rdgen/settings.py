@@ -34,6 +34,9 @@ RDGEN_BASIC_USER = os.environ.get('RDGEN_BASIC_USER', '')
 RDGEN_BASIC_PASSWORD = os.environ.get('RDGEN_BASIC_PASSWORD', '')
 # Local/dev only. Production must set BASIC creds (fail-closed without them).
 RDGEN_ALLOW_OPEN_UI = os.environ.get('RDGEN_ALLOW_OPEN_UI', '')
+# Per-run token required on /save_custom_client (default on). Set to 0 only
+# temporarily, e.g. to let builds started before a deploy finish uploading.
+RDGEN_RUN_TOKEN_ENFORCE = os.environ.get('RDGEN_RUN_TOKEN_ENFORCE', '1')
 
 # "json": one JSON object per log line; anything else: the message alone, as before
 LOG_FORMAT = os.environ.get("LOG_FORMAT", "text")

@@ -11,7 +11,7 @@ from django.test import Client, RequestFactory, SimpleTestCase, TestCase, overri
 from .api_views import validate_generate_params
 from .advanced_keys import ADVANCED_KEYS
 from .forms import GenerateForm
-from .views import get_full_url, _norm_hex_color
+from .views import get_full_url, _norm_hex_color, _run_token
 
 
 class ThemeColorValidationTests(SimpleTestCase):
@@ -153,6 +153,9 @@ class GeneratorViewTests(TestCase):
         with pyzipper.AESZipFile(zip_path) as zf:
             zf.setpassword(settings.ZIP_PASSWORD.encode())
             secrets = json.loads(zf.read('secrets.json'))
+        # Per-run upload token travels inside the encrypted secrets.json
+        # (decrypt-secrets exports it as env `token` for the workflow).
+        self.assertEqual(secrets['token'], _run_token(secrets['uuid']))
         custom = json.loads(base64.b64decode(secrets['custom']))
         self.assertEqual(custom['override-settings']['hide-powered-by-me'], 'Y')
         self.assertEqual(
@@ -251,3 +254,56 @@ class StartghSecurityTests(TestCase):
         for path in ('/check_for_file', '/get_png', '/get_zip', '/download',
                      '/save_custom_client', '/cleanzip'):
             self.assertNotEqual(client.get(path).status_code, 401, path)
+
+
+@override_settings(RDGEN_BASIC_USER='u', RDGEN_BASIC_PASSWORD='p', RDGEN_ALLOW_OPEN_UI='0',
+                   RDGEN_RUN_TOKEN_ENFORCE='1')
+class SaveCustomClientTokenTests(TestCase):
+    UUID = '11111111-2222-3333-4444-555555555555'
+    OTHER = '99999999-2222-3333-4444-555555555555'
+
+    def setUp(self):
+        cwd = os.getcwd()
+        tmp = tempfile.TemporaryDirectory()
+        os.chdir(tmp.name)
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(os.chdir, cwd)
+
+    def _upload(self, token=None, uuid=None, name='client.exe'):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        extra = {'HTTP_AUTHORIZATION': 'Bearer ' + token} if token is not None else {}
+        return self.client.post('/save_custom_client', {
+            'file': SimpleUploadedFile(name, b'binary'),
+            'uuid': uuid or self.UUID,
+        }, **extra)
+
+    def test_valid_token_saves_file(self):
+        resp = self._upload(token=_run_token(self.UUID))
+        self.assertEqual(resp.status_code, 200)
+        with open(os.path.join('exe', self.UUID, 'client.exe'), 'rb') as f:
+            self.assertEqual(f.read(), b'binary')
+
+    def test_missing_token_rejected(self):
+        self.assertEqual(self._upload().status_code, 403)
+        self.assertFalse(os.path.exists(os.path.join('exe', self.UUID)))
+
+    def test_wrong_token_rejected(self):
+        self.assertEqual(self._upload(token='nope').status_code, 403)
+        self.assertEqual(self._upload(token='').status_code, 403)
+
+    def test_token_of_other_run_rejected(self):
+        self.assertEqual(self._upload(token=_run_token(self.OTHER)).status_code, 403)
+        self.assertFalse(os.path.exists(os.path.join('exe', self.UUID)))
+
+    def test_bad_requests_do_not_crash(self):
+        self.assertEqual(self.client.get('/save_custom_client').status_code, 405)
+        self.assertEqual(self.client.post('/save_custom_client', {'uuid': self.UUID}).status_code, 400)
+
+    @override_settings(RDGEN_RUN_TOKEN_ENFORCE='0')
+    def test_enforcement_can_be_disabled_temporarily(self):
+        self.assertEqual(self._upload().status_code, 200)
+
+    def test_does_not_need_basic_auth(self):
+        # GitHub Actions has no Basic credentials: the run token is the credential.
+        resp = self._upload(token=_run_token(self.UUID))
+        self.assertNotEqual(resp.status_code, 401)

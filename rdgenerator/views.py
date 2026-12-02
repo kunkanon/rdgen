@@ -9,6 +9,8 @@ import secrets
 import re
 import requests
 import base64
+import hashlib
+import hmac
 import json
 import shutil
 import time
@@ -32,6 +34,31 @@ _TERMINAL_RUN_STATUSES = frozenset({
     'success', 'failure', 'cancelled', 'timed_out', 'skipped', 'action_required',
 })
 _DEFAULT_ARTIFACT_TTL_DAYS = 7
+
+def _run_token(uuid_val):
+    """Per-run secret the workflow must present on /save_custom_client.
+
+    Stateless HMAC of the run uuid. It travels inside the AES-encrypted
+    secrets.json, which decrypt-secrets exports as env `token` and masks in the
+    logs; every workflow already sends `Authorization: Bearer ${{ env.token }}`
+    on its upload. Knowing a uuid alone is therefore not enough to upload.
+    """
+    key = ('%s\0%s' % (_settings.SECRET_KEY, _settings.ZIP_PASSWORD)).encode()
+    return hmac.new(key, ('run-token:%s' % uuid_val).encode(), hashlib.sha256).hexdigest()
+
+
+def _run_token_enforced():
+    value = str(getattr(_settings, 'RDGEN_RUN_TOKEN_ENFORCE', '1') or '').strip().lower()
+    return value not in ('0', 'false', 'no', 'off')
+
+
+def _has_valid_run_token(request, uuid_val):
+    auth = request.META.get('HTTP_AUTHORIZATION', '')
+    if not auth.startswith('Bearer '):
+        return False
+    presented = auth[7:].strip()
+    return hmac.compare_digest(presented.encode(), _run_token(uuid_val).encode())
+
 
 def _safe_parts(uuid_val, filename):
     if not uuid_val or not _UUID_RE.match(uuid_val):
@@ -429,6 +456,8 @@ def generate_custom_client(params, full_url):
         "apiServer":apiServer,
         "custom":encodedCustom,
         "uuid":myuuid,
+        # Exported as env `token` by decrypt-secrets; sent as Bearer on upload.
+        "token":_run_token(myuuid),
         "iconlink_url":iconlink_url,
         "iconlink_uuid":iconlink_uuid,
         "iconlink_file":iconlink_file,
@@ -839,10 +868,18 @@ def save_png(file, uuid, domain, name):
     return domain, uuid, name
 
 def save_custom_client(request):
-    file = request.FILES['file']
+    if request.method != 'POST':
+        return HttpResponse("Method not allowed", status=405)
+    file = request.FILES.get('file')
     myuuid = request.POST.get('uuid')
+    if file is None or not myuuid:
+        return HttpResponse("Missing file or uuid", status=400)
     if not _safe_parts(myuuid, file.name):
         return HttpResponseForbidden("Invalid filename")
+    # Public callback (no Basic Auth): the per-run token is the credential.
+    if _run_token_enforced() and not _has_valid_run_token(request, myuuid):
+        logger.warning("save_custom_client rejected: bad/missing run token")
+        return HttpResponse("Invalid run token", status=403)
     file_save_path = "exe/%s/%s" % (myuuid, file.name)
     Path("exe/%s" % myuuid).mkdir(parents=True, exist_ok=True)
     with open(file_save_path, "wb+") as f:
