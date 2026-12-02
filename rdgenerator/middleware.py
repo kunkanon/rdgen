@@ -26,9 +26,9 @@ PUBLIC_PREFIXES = (
     '/save_custom_client',
     '/get_png',
     '/cleanzip',
-    '/creategh',
-    '/updategh',
-    '/startgh',
+    # '/startgh', '/updategh' and '/creategh' are deliberately NOT public:
+    # startgh dispatches workflows with the production GHBEARER; no workflow
+    # (nor the portal) calls updategh/creategh.
     '/download',
     '/check_for_file',
 )

@@ -3,7 +3,7 @@ import os
 import re
 from django.http import JsonResponse
 from django.conf import settings as _settings
-from .forms import HEX_COLOR_RE, BUNDLE_ID_RE
+from .forms import HEX_COLOR_RE, BUNDLE_ID_RE, APP_VERSION_RE
 from .views import generate_custom_client, get_full_url, _get_run_status, _UUID_RE
 
 
@@ -106,6 +106,14 @@ def validate_generate_params(data):
                 'Contains characters unsupported in build scripts '
                 '(& \\ | \' " $ `, newlines).'
             )
+
+    # app_version is interpolated into sed commands in the workflows.
+    app_version = cleaned.get('app_version', '')
+    if app_version and (not isinstance(app_version, str)
+                        or not APP_VERSION_RE.match(app_version)):
+        errors['app_version'] = (
+            'Use only letters, digits, ".", "_" and "-" (max 32 characters).'
+        )
 
     # macOS bundle id is written into Info.plist and the Xcode project.
     bundleid = cleaned.get('bundleid', '')

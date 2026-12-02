@@ -16,7 +16,7 @@ import uuid
 import pyzipper
 from django.conf import settings as _settings
 from django.db.models import Q
-from .forms import GenerateForm, HEX_COLOR_RE
+from .forms import GenerateForm, HEX_COLOR_RE, APP_VERSION_RE
 from .advanced_keys import ADVANCED_KEYS
 from .models import GithubRun
 from PIL import Image
@@ -140,6 +140,15 @@ def generate_custom_client(params, full_url):
     # app_version overrides the version string embedded in the built client
     # without changing the git tag that version selects. If left empty, the
     # RustDesk build's own version (from the checked-out tag) is used.
+    # It reaches shell `sed` commands in the workflows: reject anything that
+    # is not a plain version string (defense in depth, all entry points).
+    if app_version and (not isinstance(app_version, str)
+                        or not APP_VERSION_RE.match(app_version)):
+        return {
+            'success': False,
+            'error': 'Invalid app_version (allowed: letters, digits, ".", "_", "-", max 32 chars).',
+            'status_code': 400,
+        }
     delayFix = params.get('delayFix', True)
     xOffline = params.get('xOffline', False)
     hidecm = params.get('hidecm', False)
@@ -758,11 +767,26 @@ def resize_and_encode_icon(imagefile):
     return resized64
  
 #the following is used when accessed from an external source, like the rustdesk api server
+_STARTGH_PLATFORMS = frozenset({'windows', 'windows-x86', 'linux', 'android', 'macos'})
+
+
 def startgh(request):
-    #print(request)
-    data_ = json.loads(request.body)
+    # Requires Basic Auth (not in middleware PUBLIC_PREFIXES): it dispatches
+    # workflows with the production GHBEARER token.
+    if request.method != 'POST':
+        return JsonResponse({"ok": False, "error": "Method not allowed"}, status=405)
+    try:
+        data_ = json.loads(request.body)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return JsonResponse({"ok": False, "error": "Invalid JSON"}, status=400)
+    if not isinstance(data_, dict):
+        return JsonResponse({"ok": False, "error": "Invalid JSON"}, status=400)
+    # platform is part of the GitHub API path: only known workflow names.
+    platform = data_.get('platform')
+    if platform not in _STARTGH_PLATFORMS:
+        return JsonResponse({"ok": False, "error": "Invalid platform"}, status=400)
     ####from here run the github action, we need user, repo, access token.
-    url = 'https://api.github.com/repos/'+_settings.GHUSER+'/'+_settings.REPONAME+'/actions/workflows/generator-'+data_.get('platform')+'.yml/dispatches'  
+    url = 'https://api.github.com/repos/'+_settings.GHUSER+'/'+_settings.REPONAME+'/actions/workflows/generator-'+platform+'.yml/dispatches'  
     data = {
         "ref": _settings.GHBRANCH,
         "inputs":{

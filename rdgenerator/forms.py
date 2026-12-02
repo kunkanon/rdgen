@@ -20,6 +20,10 @@ HEX_COLOR_RE = re.compile(r'^#?[0-9A-Fa-f]{6}$')
 # plist values by generator-macos.yml, so keep it to a strict character set.
 BUNDLE_ID_RE = re.compile(r'^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$')
 
+# app_version is interpolated (${{ inputs.app_version }}) into `sed` commands
+# in the GitHub workflows, so only a plain version string may get there.
+APP_VERSION_RE = re.compile(r'^[0-9A-Za-z._-]{1,32}$')
+
 class GenerateForm(forms.Form):
     sh_secret_field = forms.CharField(required=False)
     #Platform
