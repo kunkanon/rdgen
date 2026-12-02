@@ -100,11 +100,16 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v7
 
-      - name: Preserve rdgen patches
+      # The next checkouts replace the workspace with rustdesk/rustdesk, which wipes
+      # this repo's .github/{patches,scripts}. Keep copies outside the workspace.
+      - name: Preserve rdgen patches and scripts
         shell: bash
         run: |
-          mkdir -p "${{ runner.temp }}/rdgen-patches"
+          mkdir -p "${{ runner.temp }}/rdgen-patches" "${{ runner.temp }}/rdgen-scripts"
           cp -a .github/patches/. "${{ runner.temp }}/rdgen-patches/"
+          cp -a .github/scripts/. "${{ runner.temp }}/rdgen-scripts/"
+          chmod +x "${{ runner.temp }}/rdgen-scripts/"*.sh
+          ls -l "${{ runner.temp }}/rdgen-scripts/"
 
         
       - uses: actions/download-artifact@v8
@@ -719,24 +724,45 @@ jobs:
           printf '%s' "${{ env.custom }}" > "$RES_DIR/custom_.txt"
           echo "Wrote custom config to $RES_DIR/custom_.txt ($(wc -c < "$RES_DIR/custom_.txt") bytes)"
 
-      - name: Sign macOS app bundle
-        if: env.MACOS_P12_BASE64 != ''
+      # Works for every product (Tidrax Agent / Tidrax Connect): the bundle name comes
+      # from env.appname and the bundle id is already set per product in Info.plist.
+      - name: Normalize macOS app bundle name
+        shell: bash
         run: |
           cd flutter/build/macos/Build/Products/Release
-          if [ -d "RustDesk.app" ]; then
-            mv "RustDesk.app" "${{ env.appname }}.app"
-          fi
-          if [ ! -d "${{ env.appname }}.app" ]; then
-            echo "App bundle not found"
+          APP="${{ env.appname }}.app"
+          if [ -d "$APP/Contents/MacOS" ]; then
+            echo "Using existing bundle: $APP"
+          elif [ -d "RustDesk.app/Contents/MacOS" ]; then
+            mv "RustDesk.app" "$APP"
+            echo "Renamed RustDesk.app -> $APP"
+          else
+            echo "::error::App bundle not found (expected $APP)"
+            ls -la
             exit 1
           fi
-          echo "${{ secrets.MACOS_P12_BASE64 }}" | base64 --decode > certificate.p12
-          chmod +x "${{ github.workspace }}/.github/scripts/macos-sign-notarize.sh"
-          "${{ github.workspace }}/.github/scripts/macos-sign-notarize.sh" sign \
-            "${{ env.appname }}.app" \
-            certificate.p12 \
-            "${{ secrets.MACOS_P12_PASSWORD }}"
-          rm -f certificate.p12
+          # Drop a leftover empty RustDesk.app so later renames cannot nest it inside $APP.
+          if [ -d "RustDesk.app" ] && [ -z "$(find RustDesk.app -type f -print -quit)" ]; then
+            rm -rf "RustDesk.app"
+          fi
+          ls -la
+
+      - name: Sign macOS app bundle
+        if: env.MACOS_P12_BASE64 != ''
+        shell: bash
+        run: |
+          cd flutter/build/macos/Build/Products/Release
+          APP="${{ env.appname }}.app"
+          SIGN_SCRIPT="${{ runner.temp }}/rdgen-scripts/macos-sign-notarize.sh"
+          CERT="${{ runner.temp }}/certificate.p12"
+          if [ ! -f "$SIGN_SCRIPT" ]; then
+            echo "::error::Signing script not found: $SIGN_SCRIPT"
+            exit 1
+          fi
+          trap 'rm -f "$CERT"' EXIT
+          printf '%s' "$MACOS_P12_BASE64" | tr -d '[:space:]' | base64 --decode > "$CERT"
+          chmod +x "$SIGN_SCRIPT"
+          "$SIGN_SCRIPT" sign "$APP" "$CERT" "$MACOS_P12_PASSWORD"
 
       - name: Ad-hoc sign (sem certificado Apple)
         if: env.MACOS_P12_BASE64 == ''
@@ -825,19 +851,24 @@ jobs:
 
       - name: Notarize and staple DMG
         if: env.MACOS_P12_BASE64 != '' && env.APP_STORE_CONNECT_API_KEY != ''
+        shell: bash
         run: |
           cd $GITHUB_WORKSPACE
           DMG_PATH="${{ env.filename }}-${{ matrix.job.arch }}.dmg"
+          SIGN_SCRIPT="${{ runner.temp }}/rdgen-scripts/macos-sign-notarize.sh"
+          API_KEY_FILE="${{ runner.temp }}/appstore-api-key.json"
           if [ ! -f "$DMG_PATH" ]; then
             echo "DMG not found: $DMG_PATH"
             exit 1
           fi
-          printf '%s' "${{ secrets.APP_STORE_CONNECT_API_KEY }}" > appstore-api-key.json
-          chmod +x "${{ github.workspace }}/.github/scripts/macos-sign-notarize.sh"
-          "${{ github.workspace }}/.github/scripts/macos-sign-notarize.sh" notarize \
-            "$DMG_PATH" \
-            appstore-api-key.json
-          rm -f appstore-api-key.json
+          if [ ! -f "$SIGN_SCRIPT" ]; then
+            echo "::error::Signing script not found: $SIGN_SCRIPT"
+            exit 1
+          fi
+          trap 'rm -f "$API_KEY_FILE"' EXIT
+          printf '%s' "$APP_STORE_CONNECT_API_KEY" > "$API_KEY_FILE"
+          chmod +x "$SIGN_SCRIPT"
+          "$SIGN_SCRIPT" notarize "$DMG_PATH" "$API_KEY_FILE"
 
       - name: send file to rdgen server
         if: ${{ env.rdgen == 'true' }}
