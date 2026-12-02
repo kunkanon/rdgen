@@ -1,6 +1,9 @@
 #!/bin/bash
 # Sign and optionally notarize a macOS RustDesk client for end-user distribution.
+# Product-agnostic: works for any bundle name (e.g. TidraxAgent.app / TidraxConnect.app).
 set -euo pipefail
+
+RCODESIGN_VERSION="${RCODESIGN_VERSION:-0.29.0}"
 
 usage() {
   cat <<'EOF'
@@ -9,13 +12,28 @@ Usage:
   macos-sign-notarize.sh notarize <dmg-file> <api-key-json-file>
 
 Environment:
-  RCODESIGN_BIN  Path to rcodesign (default: rcodesign in PATH)
+  RCODESIGN_BIN      Path to rcodesign (default: rcodesign in PATH, installed on demand)
+  RCODESIGN_VERSION  apple-codesign release to install when missing (default: 0.29.0)
 EOF
 }
 
 RCODESIGN_BIN="${RCODESIGN_BIN:-rcodesign}"
 ACTION="${1:-}"
-shift || { usage; exit 1; }
+if [[ -z "$ACTION" ]]; then
+  usage
+  exit 1
+fi
+shift
+
+require_args() {
+  local expected="$1"
+  local given="$2"
+  if [[ "$given" -ne "$expected" ]]; then
+    echo "Expected $expected arguments for '$ACTION', got $given" >&2
+    usage
+    exit 1
+  fi
+}
 
 sign_app() {
   local app_path="$1"
@@ -75,24 +93,35 @@ install_rcodesign() {
   if command -v "$RCODESIGN_BIN" >/dev/null 2>&1; then
     return
   fi
-  echo "Installing rcodesign..."
+
+  # Install into a user-writable directory: no sudo, and no dependency on
+  # /usr/local/bin existing or being writable on the runner.
+  local install_dir="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/rcodesign-bin"
+  local name="apple-codesign-${RCODESIGN_VERSION}-macos-universal"
   local tmp
   tmp=$(mktemp -d)
-  pushd "$tmp" >/dev/null
-  curl -fsSL -o apple-codesign.tar.gz \
-    "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-macos-universal.tar.gz"
-  tar -zxf apple-codesign.tar.gz
-  install -m 0755 apple-codesign-0.29.0-macos-universal/rcodesign /usr/local/bin/rcodesign
-  popd >/dev/null
-  RCODESIGN_BIN=/usr/local/bin/rcodesign
+
+  echo "Installing rcodesign ${RCODESIGN_VERSION} into ${install_dir}..."
+  mkdir -p "$install_dir"
+  curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors \
+    -o "$tmp/apple-codesign.tar.gz" \
+    "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F${RCODESIGN_VERSION}/${name}.tar.gz"
+  tar -zxf "$tmp/apple-codesign.tar.gz" -C "$tmp"
+  install -m 0755 "$tmp/${name}/rcodesign" "$install_dir/rcodesign"
+  rm -rf "$tmp"
+
+  RCODESIGN_BIN="$install_dir/rcodesign"
+  "$RCODESIGN_BIN" --version
 }
 
 case "$ACTION" in
   sign)
+    require_args 3 "$#"
     install_rcodesign
     sign_app "$1" "$2" "$3"
     ;;
   notarize)
+    require_args 2 "$#"
     install_rcodesign
     notarize_dmg "$1" "$2"
     ;;
