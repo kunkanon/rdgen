@@ -490,7 +490,7 @@ jobs:
             --volume "/opt/artifacts:/opt/artifacts"
           shell: /bin/bash
           install: |
-            echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries
+            echo 'Acquire::Retries "5"; Acquire::http::Timeout "30"; Acquire::https::Timeout "30";' > /etc/apt/apt.conf.d/80-retries
             # Bionic is still on archive/ports (not old-releases). Retry with known-good mirrors if update fails.
             if ! apt-get update -y; then
               arch="$(dpkg --print-architecture 2>/dev/null || uname -m)"
@@ -1246,7 +1246,7 @@ jobs:
             --volume "/opt/artifacts:/opt/artifacts"
           shell: /bin/bash
           install: |
-            echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries
+            echo 'Acquire::Retries "5"; Acquire::http::Timeout "30"; Acquire::https::Timeout "30";' > /etc/apt/apt.conf.d/80-retries
             # Bionic is still on archive/ports (not old-releases). Retry with known-good mirrors if update fails.
             if ! apt-get update -y; then
               arch="$(dpkg --print-architecture 2>/dev/null || uname -m)"
@@ -1781,7 +1781,7 @@ jobs:
             --volume "${PWD}:/workspace"
           shell: /bin/bash
           install: |
-            echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries
+            echo 'Acquire::Retries "5"; Acquire::http::Timeout "30"; Acquire::https::Timeout "30";' > /etc/apt/apt.conf.d/80-retries
             # Prefer stock mirrors; rewrite only if apt update fails (do not use old-releases for still-hosted suites).
             if ! apt-get update -y; then
               arch="$(dpkg --print-architecture 2>/dev/null || uname -m)"
