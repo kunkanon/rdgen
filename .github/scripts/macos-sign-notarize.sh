@@ -88,13 +88,21 @@ sign_app() {
   # Prefer a trusted ("valid") identity, but fall back to any imported identity:
   # `-v` also hides identities whose chain/trust cannot be verified on the runner,
   # even though codesign can still use them.
+  # Hardened runtime (+ library validation) only works when every binary shares a
+  # real Apple Team ID. A self-signed / untrusted certificate has no Team ID, so
+  # with the runtime flag dyld refuses to load the bundled frameworks:
+  #   "mapping process and mapped file (non-platform) have different Team IDs".
+  local sign_mode="plain"
   local identity=""
   local flags
   for flags in "-v" ""; do
     # shellcheck disable=SC2086
     identity="$(security find-identity $flags -p codesigning "$keychain" \
       | awk '/Developer ID Application/ {print $2; exit}' || true)"
-    [[ -n "$identity" ]] && break
+    if [[ -n "$identity" ]]; then
+      [[ "$flags" == "-v" ]] && sign_mode="runtime"
+      break
+    fi
   done
   if [[ -z "$identity" ]]; then
     for flags in "-v" ""; do
@@ -109,10 +117,13 @@ sign_app() {
     echo "No code signing identity found in the .p12 certificate (check it contains the private key and is not expired)" >&2
     exit 1
   fi
-  echo "Using signing identity: $identity"
+  echo "Using signing identity: $identity (mode: $sign_mode)"
+  if [[ "$sign_mode" != "runtime" ]]; then
+    echo "note: identity is not a trusted Developer ID; signing WITHOUT hardened runtime so frameworks load (no notarization possible)."
+  fi
 
   echo "Signing app bundle (inside-out): $app_path"
-  sign_bundle_inside_out "$app_path" "$identity" runtime
+  sign_bundle_inside_out "$app_path" "$identity" "$sign_mode"
 
   verify_bundle_signature "$app_path" strict
   echo "App signed successfully."
@@ -222,6 +233,18 @@ verify_bundle_signature() {
   if [[ "$(printf '%s' "$teams" | sort -u)" == "UNSIGNED" ]]; then
     echo "::error::Found unsigned Mach-O files in $app_path" >&2
     exit 1
+  fi
+
+  # Hardened runtime + no Team ID = dyld "different Team IDs" on end-user Macs
+  # (the launch smoke test on the CI runner does not always catch it).
+  local main_exe_check
+  if main_exe_check="$(bundle_main_executable "$app_path")"; then
+    local info
+    info="$(codesign -dv --verbose=2 "$main_exe_check" 2>&1 || true)"
+    if grep -q 'flags=.*runtime' <<<"$info" && ! grep -q '^TeamIdentifier=[A-Z0-9]\{10\}$' <<<"$info"; then
+      echo "::error::Main executable uses hardened runtime but has no Team ID; frameworks would fail to load on user Macs." >&2
+      exit 1
+    fi
   fi
 
   codesign --verify --deep --strict --verbose=2 "$app_path"
