@@ -70,15 +70,43 @@ sign_app() {
   # shellcheck disable=SC2046
   security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
 
-  local identity
-  identity="$(security find-identity -v -p codesigning "$keychain" \
-    | awk '/Developer ID Application/ {print $2; exit}')"
+  # Apple intermediate CAs: a fresh runner keychain may lack them, which makes
+  # `find-identity -v` hide the identity ("0 valid identities"). Best effort.
+  local tmpcer
+  for cer in DeveloperIDG2CA.cer AppleWWDRCAG3.cer; do
+    tmpcer="$(mktemp -t applecer).cer"
+    if curl -fsSL --retry 3 -o "$tmpcer" "https://www.apple.com/certificateauthority/$cer"; then
+      security import "$tmpcer" -k "$keychain" -T /usr/bin/codesign >/dev/null 2>&1 || true
+    fi
+    rm -f "$tmpcer"
+  done
+
+  echo "Identities in temporary keychain (all / valid only):"
+  security find-identity -p codesigning "$keychain" || true
+  security find-identity -v -p codesigning "$keychain" || true
+
+  # Prefer a trusted ("valid") identity, but fall back to any imported identity:
+  # `-v` also hides identities whose chain/trust cannot be verified on the runner,
+  # even though codesign can still use them.
+  local identity=""
+  local flags
+  for flags in "-v" ""; do
+    # shellcheck disable=SC2086
+    identity="$(security find-identity $flags -p codesigning "$keychain" \
+      | awk '/Developer ID Application/ {print $2; exit}' || true)"
+    [[ -n "$identity" ]] && break
+  done
   if [[ -z "$identity" ]]; then
-    identity="$(security find-identity -v -p codesigning "$keychain" | awk 'NR==1 && $2 ~ /^[0-9A-F]+$/ {print $2}')"
-    [[ -n "$identity" ]] && echo "warning: no 'Developer ID Application' identity found, using first valid identity"
+    for flags in "-v" ""; do
+      # shellcheck disable=SC2086
+      identity="$(security find-identity $flags -p codesigning "$keychain" \
+        | awk '$1 ~ /^[0-9]+\)$/ && $2 ~ /^[0-9A-F]{40}$/ {print $2; exit}' || true)"
+      [[ -n "$identity" ]] && break
+    done
+    [[ -n "$identity" ]] && echo "warning: no 'Developer ID Application' identity found, using first available identity"
   fi
   if [[ -z "$identity" ]]; then
-    echo "No valid code signing identity found in the .p12 certificate" >&2
+    echo "No code signing identity found in the .p12 certificate (check it contains the private key and is not expired)" >&2
     exit 1
   fi
   echo "Using signing identity: $identity"
