@@ -83,6 +83,22 @@ def main() -> None:
         text = text.replace("crate::get_app_name()", "crate::get_install_app_name()")
         file.write_text(text, encoding="utf-8")
 
+    # Newer RustDesk versions split the Windows/macOS platform code into
+    # submodules (e.g. src/platform/windows/installer_handoff.rs calls
+    # validate_install_app_name(&crate::get_app_name())). Those must use the
+    # install identity too, otherwise a display name such as "Tidrax Agent"
+    # (with a space) fails with "Application name must start with a letter...".
+    for sub_dir in ("src/platform/windows", "src/platform/macos", "src/platform/linux"):
+        for sub_file in sorted(Path(sub_dir).glob("*.rs")) if Path(sub_dir).is_dir() else []:
+            sub_text = sub_file.read_text(encoding="utf-8")
+            if "crate::get_app_name()" not in sub_text:
+                continue
+            sub_file.write_text(
+                sub_text.replace("crate::get_app_name()", "crate::get_install_app_name()"),
+                encoding="utf-8",
+            )
+            print(f"split_app_identity: patched {sub_file}")
+
     windows = Path("src/platform/windows.rs")
     windows_text = windows.read_text(encoding="utf-8")
     for start, end in (
