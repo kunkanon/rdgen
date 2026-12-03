@@ -763,45 +763,31 @@ jobs:
           trap 'rm -f "$CERT"' EXIT
           printf '%s' "$MACOS_P12_BASE64" | tr -d '[:space:]' | base64 --decode > "$CERT"
           chmod +x "$SIGN_SCRIPT"
+          # Hardened-runtime entitlements from the RustDesk source tree (optional).
+          ENT="$GITHUB_WORKSPACE/flutter/macos/Runner/Release.entitlements"
+          if [ -f "$ENT" ]; then export ENTITLEMENTS_FILE="$ENT"; fi
+          # Signs every nested Mach-O/framework first, then the app, all with the same
+          # identity, and fails the build if Team IDs are mixed or dyld cannot load it.
           "$SIGN_SCRIPT" sign "$APP" "$CERT" "$MACOS_P12_PASSWORD"
 
-      - name: Ad-hoc sign (sem certificado Apple)
+      # No Apple certificate: re-sign everything ad-hoc so no item keeps a foreign
+      # Team ID (e.g. FlutterMacOS.framework), which would break dyld library validation.
+      - name: Ad-hoc sign macOS app bundle (sem certificado Apple)
         if: env.MACOS_P12_BASE64 == ''
-        run: |
-          cd flutter/build/macos/Build/Products/Release
-          if [ -d "RustDesk.app" ]; then
-            mv "RustDesk.app" "${{ env.appname }}.app"
-          fi
-          if [ -d "${{ env.appname }}.app" ]; then
-            codesign --force --deep --sign - "${{ env.appname }}.app"
-            echo "Assinatura ad-hoc aplicada (não é distribuição profissional)."
-          fi
-
-      - name: Ad-hoc Sign macOS app bundle (Fallback)
-        if: env.MACOS_P12_BASE64 == '' || env.MACOS_P12_BASE64 == null
         shell: bash
         run: |
-            cd flutter/build/macos/Build/Products/Release
-            
-            # Renombrar RustDesk.app al nombre de la marca blanca si aplica
-            if [ -d "RustDesk.app" ]; then
-              mv "RustDesk.app" "${{ env.appname }}.app"
-              echo "RustDesk.app renombrado a ${{ env.appname }}.app"
-            fi
-            
-            TARGET_APP="${{ env.appname }}.app"
-            
-            if [ -d "$TARGET_APP" ]; then
-              echo "Limpiando atributos extendidos..."
-              xattr -cr "$TARGET_APP" || true
-              
-              echo "Re-firmando $TARGET_APP de forma Ad-Hoc y recursiva..."
-              codesign --force --deep --sign - "$TARGET_APP"
-              echo "Firma Ad-Hoc completada con exito."
-            else
-              echo "Error: No se encontro la app bundle en $TARGET_APP para firmar."
-              exit 1
-            fi
+          cd flutter/build/macos/Build/Products/Release
+          APP="${{ env.appname }}.app"
+          SIGN_SCRIPT="${{ runner.temp }}/rdgen-scripts/macos-sign-notarize.sh"
+          if [ -d "RustDesk.app" ] && [ ! -d "$APP" ]; then
+            mv "RustDesk.app" "$APP"
+          fi
+          if [ ! -d "$APP" ]; then
+            echo "::error::App bundle not found: $APP"
+            exit 1
+          fi
+          chmod +x "$SIGN_SCRIPT"
+          "$SIGN_SCRIPT" adhoc "$APP"
 
       - name: Create DMG
         run: |

@@ -9,9 +9,12 @@ usage() {
   cat <<'EOF'
 Usage:
   macos-sign-notarize.sh sign <app-bundle> <p12-file> <p12-password>
+  macos-sign-notarize.sh adhoc <app-bundle>
   macos-sign-notarize.sh notarize <dmg-file> <api-key-json-file>
 
 Environment:
+  ENTITLEMENTS_FILE  Optional entitlements plist applied to the main app (sign)
+  SKIP_LOAD_TEST     Set to 1 to skip the post-sign launch smoke test
   RCODESIGN_BIN      Path to rcodesign (default: rcodesign in PATH, installed on demand)
   RCODESIGN_VERSION  apple-codesign release to install when missing (default: 0.29.0)
 EOF
@@ -49,28 +52,185 @@ sign_app() {
     exit 1
   fi
 
-  echo "Signing app bundle: $app_path"
-  "$RCODESIGN_BIN" sign \
-    --p12-file "$p12_file" \
-    --p12-password "$p12_password" \
-    --code-signature-flags runtime \
-    "$app_path"
+  local keychain="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/rdgen-signing.keychain-db"
+  local keychain_password
+  keychain_password="$(uuidgen)"
+  # shellcheck disable=SC2064
+  trap "security delete-keychain '$keychain' >/dev/null 2>&1 || true" EXIT
 
-  echo "Verifying signature..."
-  # `rcodesign verify` only accepts Mach-O files, not bundles: check the main
-  # executable with it, and the whole bundle with codesign / print-signature-info.
-  local main_exe
-  if main_exe="$(bundle_main_executable "$app_path")" && [[ -f "$main_exe" ]]; then
-    "$RCODESIGN_BIN" verify "$main_exe" --verbose
-  else
-    echo "Could not resolve the main executable of $app_path" >&2
+  echo "Importing certificate into temporary keychain..."
+  security create-keychain -p "$keychain_password" "$keychain"
+  security set-keychain-settings -lut 21600 "$keychain"
+  security unlock-keychain -p "$keychain_password" "$keychain"
+  security import "$p12_file" -k "$keychain" -P "$p12_password" \
+    -T /usr/bin/codesign -T /usr/bin/security
+  security set-key-partition-list -S apple-tool:,apple: -s \
+    -k "$keychain_password" "$keychain" >/dev/null
+  # Put the temporary keychain first in the user search list.
+  # shellcheck disable=SC2046
+  security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+
+  local identity
+  identity="$(security find-identity -v -p codesigning "$keychain" \
+    | awk '/Developer ID Application/ {print $2; exit}')"
+  if [[ -z "$identity" ]]; then
+    identity="$(security find-identity -v -p codesigning "$keychain" | awk 'NR==1 && $2 ~ /^[0-9A-F]+$/ {print $2}')"
+    [[ -n "$identity" ]] && echo "warning: no 'Developer ID Application' identity found, using first valid identity"
+  fi
+  if [[ -z "$identity" ]]; then
+    echo "No valid code signing identity found in the .p12 certificate" >&2
     exit 1
   fi
-  "$RCODESIGN_BIN" print-signature-info "$app_path" >/dev/null 2>&1 \
-    || echo "warning: could not read signature info from $app_path"
-  codesign --verify --deep --strict --verbose=2 "$app_path"
-  spctl -a -vv "$app_path" 2>&1 || true
+  echo "Using signing identity: $identity"
+
+  echo "Signing app bundle (inside-out): $app_path"
+  sign_bundle_inside_out "$app_path" "$identity" runtime
+
+  verify_bundle_signature "$app_path" strict
   echo "App signed successfully."
+}
+
+# Ad-hoc sign (no Apple certificate). Every item ends up with no Team ID, which
+# is consistent and therefore passes library validation.
+adhoc_sign_app() {
+  local app_path="$1"
+  if [[ ! -d "$app_path" ]]; then
+    echo "App bundle not found: $app_path"
+    exit 1
+  fi
+  echo "Cleaning extended attributes..."
+  xattr -cr "$app_path" || true
+  echo "Ad-hoc signing $app_path ..."
+  codesign --force --deep --sign - "$app_path"
+  verify_bundle_signature "$app_path" adhoc
+  echo "Ad-hoc signature applied (not suitable for professional distribution)."
+}
+
+# Print every Mach-O regular file (not symlinks) under a directory.
+list_macho_files() {
+  local root="$1"
+  find "$root" -type f -print0 | while IFS= read -r -d '' f; do
+    if file -b "$f" | grep -q 'Mach-O'; then
+      printf '%s\n' "$f"
+    fi
+  done
+}
+
+# Sort paths deepest-first (more path components first).
+sort_deepest_first() {
+  awk '{ n = gsub("/", "/"); printf "%d\t%s\n", n, $0 }' | sort -rn | cut -f2-
+}
+
+# Sign every nested Mach-O and bundle first, the .app last, always with the same
+# identity. Never uses --deep, so no nested item can keep a foreign signature
+# (e.g. FlutterMacOS.framework signed with another Team ID).
+sign_bundle_inside_out() {
+  local app_path="$1"
+  local identity="$2"
+  local mode="${3:-runtime}"   # runtime => hardened runtime + secure timestamp
+  local main_exe
+  main_exe="$(bundle_main_executable "$app_path")" || {
+    echo "Could not resolve the main executable of $app_path" >&2
+    exit 1
+  }
+
+  local opts=(--force --sign "$identity")
+  if [[ "$mode" == "runtime" ]]; then
+    opts+=(--options runtime --timestamp)
+  fi
+
+  echo "Removing existing signatures..."
+  xattr -cr "$app_path" || true
+  local item
+  while IFS= read -r item; do
+    codesign --remove-signature "$item" >/dev/null 2>&1 || true
+  done < <({ list_macho_files "$app_path"; \
+             find "$app_path/Contents" -type d \( -name '*.framework' -o -name '*.xpc' -o -name '*.bundle' -o -name '*.app' \) ; } | sort_deepest_first)
+
+  echo "Signing nested Mach-O files..."
+  while IFS= read -r item; do
+    [[ "$item" == "$main_exe" ]] && continue
+    echo "  sign: ${item#"$app_path"/}"
+    codesign "${opts[@]}" "$item"
+  done < <(list_macho_files "$app_path/Contents" | sort_deepest_first)
+
+  echo "Signing nested bundles..."
+  while IFS= read -r item; do
+    echo "  sign: ${item#"$app_path"/}"
+    codesign "${opts[@]}" "$item"
+  done < <(find "$app_path/Contents" -type d \( -name '*.framework' -o -name '*.xpc' -o -name '*.bundle' -o -name '*.app' \) | sort_deepest_first)
+
+  echo "Signing app bundle..."
+  local app_opts=("${opts[@]}")
+  if [[ -n "${ENTITLEMENTS_FILE:-}" && -f "${ENTITLEMENTS_FILE}" ]]; then
+    echo "  using entitlements: $ENTITLEMENTS_FILE"
+    app_opts+=(--entitlements "$ENTITLEMENTS_FILE")
+  fi
+  codesign "${app_opts[@]}" "$app_path"
+}
+
+# Fail when the bundle mixes Team IDs (or signed with unsigned/ad-hoc items),
+# when the signature is invalid, or when dyld cannot load the frameworks.
+# mode: strict (also run spctl) | adhoc
+verify_bundle_signature() {
+  local app_path="$1"
+  local mode="${2:-strict}"
+
+  echo "Verifying signature of every Mach-O (TeamIdentifier)..."
+  local f team teams=""
+  while IFS= read -r f; do
+    team="$(codesign -dv --verbose=2 "$f" 2>&1 | sed -n 's/^TeamIdentifier=//p' | head -n1)"
+    [[ -n "$team" ]] || team="UNSIGNED"
+    printf '  %-14s %s\n' "$team" "${f#"$app_path"/}"
+    teams+="$team"$'\n'
+  done < <(list_macho_files "$app_path")
+
+  local distinct
+  distinct="$(printf '%s' "$teams" | sort -u | grep -c . || true)"
+  if [[ "$distinct" -ne 1 ]]; then
+    echo "::error::Mixed Team IDs inside $app_path ($(printf '%s' "$teams" | sort -u | paste -sd, -)). dyld would refuse to load the frameworks." >&2
+    exit 1
+  fi
+  if [[ "$(printf '%s' "$teams" | sort -u)" == "UNSIGNED" ]]; then
+    echo "::error::Found unsigned Mach-O files in $app_path" >&2
+    exit 1
+  fi
+
+  codesign --verify --deep --strict --verbose=2 "$app_path"
+  if [[ "$mode" == "strict" ]]; then
+    spctl -a -vv "$app_path" 2>&1 || true
+  fi
+
+  smoke_test_launch "$app_path"
+}
+
+# Start the main executable briefly to catch dyld failures
+# ("Library not loaded", Team ID mismatch) before the DMG is published.
+smoke_test_launch() {
+  local app_path="$1"
+  [[ "${SKIP_LOAD_TEST:-0}" == "1" ]] && return 0
+  local main_exe
+  main_exe="$(bundle_main_executable "$app_path")" || return 0
+  local log
+  log="$(mktemp)"
+  echo "Launch smoke test: $main_exe"
+  "$main_exe" >"$log" 2>&1 &
+  local pid=$!
+  local i
+  for i in 1 2 3 4 5 6 7 8; do
+    kill -0 "$pid" >/dev/null 2>&1 || break
+    sleep 1
+  done
+  kill "$pid" >/dev/null 2>&1 || true
+  wait "$pid" >/dev/null 2>&1 || true
+  if grep -qE 'Library not loaded|different Team IDs|code signature .* not valid' "$log"; then
+    echo "::error::dyld failed to load the app:" >&2
+    cat "$log" >&2
+    rm -f "$log"
+    exit 1
+  fi
+  rm -f "$log"
+  echo "Launch smoke test passed (no dyld/library validation errors)."
 }
 
 # Print the path of the main Mach-O executable inside an .app bundle.
@@ -147,8 +307,11 @@ install_rcodesign() {
 case "$ACTION" in
   sign)
     require_args 3 "$#"
-    install_rcodesign
     sign_app "$1" "$2" "$3"
+    ;;
+  adhoc)
+    require_args 1 "$#"
+    adhoc_sign_app "$1"
     ;;
   notarize)
     require_args 2 "$#"
