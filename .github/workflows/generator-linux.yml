@@ -698,7 +698,12 @@ jobs:
                     *.service) sed -ie "s|^Description=.*|Description=${{ env.displayname }} Service|" "$FILE" ;;
                   esac
                 done
-                sed -ie "s|^Package:.*|Package: ${{ env.package_name }}|" res/DEBIAN/control
+                # RustDesk >= 1.5.x generates res/DEBIAN/control inside build.py (already
+                # renamed by the "Package: rustdesk" sed on build.py above); only older
+                # tags ship it in the repo, so patch it only when it exists.
+                if [ -f res/DEBIAN/control ]; then
+                  sed -ie "s|^Package:.*|Package: ${{ env.package_name }}|" res/DEBIAN/control
+                fi
                 for file in "./res/rpm-flutter.spec" "./res/rpm-flutter-suse.spec"; do
                   sed -ie "s|^\(URL:\s*\).*|\1${{ env.downloadLink }}|g" "$file"
                   sed -ie "s|^\(Vendor:\s*\).*|\1${{ env.compname }}|g" "$file"
@@ -1419,7 +1424,12 @@ jobs:
                     *.service) sed -ie "s|^Description=.*|Description=${{ env.displayname }} Service|" "$FILE" ;;
                   esac
                 done
-                sed -ie "s|^Package:.*|Package: ${{ env.package_name }}|" res/DEBIAN/control
+                # RustDesk >= 1.5.x generates res/DEBIAN/control inside build.py (already
+                # renamed by the "Package: rustdesk" sed on build.py above); only older
+                # tags ship it in the repo, so patch it only when it exists.
+                if [ -f res/DEBIAN/control ]; then
+                  sed -ie "s|^Package:.*|Package: ${{ env.package_name }}|" res/DEBIAN/control
+                fi
                 for file in "./res/rpm-flutter.spec" "./res/rpm-flutter-suse.spec"; do
                   sed -ie "s|^\(URL:\s*\).*|\1${{ env.downloadLink }}|g" "$file"
                   sed -ie "s|^\(Vendor:\s*\).*|\1${{ env.compname }}|g" "$file"
