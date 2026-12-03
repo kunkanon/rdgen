@@ -23,6 +23,7 @@ BUNDLE_ID_RE = re.compile(r'^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$')
 # app_version is interpolated (${{ inputs.app_version }}) into `sed` commands
 # in the GitHub workflows, so only a plain version string may get there.
 APP_VERSION_RE = re.compile(r'^[0-9A-Za-z._-]{1,32}$')
+APP_INSTALL_NAME_RE = re.compile(r'^[A-Za-z0-9_][A-Za-z0-9_-]*$')
 
 class GenerateForm(forms.Form):
     sh_secret_field = forms.CharField(required=False)
@@ -193,6 +194,14 @@ class GenerateForm(forms.Form):
 
     def clean_appname(self):
         return self._reject_unsafe_name_chars('appname')
+
+    def clean_exename(self):
+        value = (self.cleaned_data.get('exename') or '').strip()
+        if not APP_INSTALL_NAME_RE.fullmatch(value):
+            raise forms.ValidationError(
+                "Use letters, numbers, underscores, or hyphens; start with a letter, number, or underscore."
+            )
+        return value
 
     def clean_compname(self):
         return self._reject_unsafe_name_chars('compname')

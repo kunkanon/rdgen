@@ -3,7 +3,7 @@ import os
 import re
 from django.http import JsonResponse
 from django.conf import settings as _settings
-from .forms import HEX_COLOR_RE, BUNDLE_ID_RE, APP_VERSION_RE
+from .forms import HEX_COLOR_RE, BUNDLE_ID_RE, APP_VERSION_RE, APP_INSTALL_NAME_RE
 from .views import generate_custom_client, get_full_url, _get_run_status, _UUID_RE
 
 
@@ -55,8 +55,12 @@ def validate_generate_params(data):
     exename = data.get('exename', '')
     if not exename:
         errors['exename'] = 'This field is required.'
+    elif not isinstance(exename, str) or not APP_INSTALL_NAME_RE.fullmatch(exename.strip()):
+        errors['exename'] = (
+            'Use letters, numbers, underscores, or hyphens; start with a letter, number, or underscore.'
+        )
     else:
-        cleaned['exename'] = exename
+        cleaned['exename'] = exename.strip()
 
     # Choice fields
     choice_validations = {

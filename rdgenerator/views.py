@@ -268,6 +268,16 @@ def generate_custom_client(params, full_url):
     # workflow's directory rename stay in sync.
     if appname.lower() == "rustdesk":
         appname = "rustdesk"
+    # The artifact name is also the stable install/service identifier. Keep
+    # it distinct from appname_display, which remains the visible product name.
+    installname = filename
+    if installname.lower() == "rustdesk":
+        installname = "rustdesk"
+    if not installname:
+        installname = "rustdesk"
+    if installname.startswith('-'):
+        installname = '_' + installname[1:]
+    package_name = re.sub(r'[^a-z0-9.+-]+', '-', installname.lower()).strip('-.') or 'rustdesk'
     myuuid = str(uuid.uuid4())
 
     try:
@@ -313,6 +323,8 @@ def generate_custom_client(params, full_url):
         decodedCustom['disable-account'] = 'Y'
     if appname.lower() != "rustdesk":
         decodedCustom['app-name'] = appname_display
+    if appname.lower() != "rustdesk" or installname.lower() != "rustdesk":
+        decodedCustom['install-name'] = installname
 
     # Permissions and security settings are enforced (override) so they also
     # apply on machines that already have a saved RustDesk configuration.
@@ -467,7 +479,9 @@ def generate_custom_client(params, full_url):
         "privacylink_url":privacylink_url,
         "privacylink_uuid":privacylink_uuid,
         "privacylink_file":privacylink_file,
-        "appname":appname,
+        "appname":installname,
+        "displayname":appname_display,
+        "package_name":package_name,
         "bundleid":bundleid,
         "genurl":_settings.GENURL,
         "themeColor": themeColor,
