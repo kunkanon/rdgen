@@ -90,6 +90,8 @@ def main() -> None:
     # (with a space) fails with "Application name must start with a letter...".
     for sub_dir in ("src/platform/windows", "src/platform/macos", "src/platform/linux"):
         for sub_file in sorted(Path(sub_dir).glob("*.rs")) if Path(sub_dir).is_dir() else []:
+            if sub_file.name.startswith("."):
+                continue
             sub_text = sub_file.read_text(encoding="utf-8")
             if "crate::get_app_name()" not in sub_text:
                 continue
@@ -108,31 +110,33 @@ def main() -> None:
         begin = windows_text.index(start)
         finish = windows_text.index(end, begin)
         block = windows_text[begin:finish]
-        if 'DisplayName= "{app_name} Service"' not in block:
-            raise RuntimeError(f"Could not find Windows service display name in {start}")
-        block = block.replace(
+        # The service DisplayName appears with plain quotes in older sources and
+        # with escaped quotes (\\") inside the format! string in newer ones.
+        display_variants = (
+            'DisplayName= \\"{app_name} Service\\"',
             'DisplayName= "{app_name} Service"',
-            'DisplayName= "{display_name} Service"',
-            1,
         )
-        multiline_arg = 'app_name = crate::get_install_app_name(),\n)'
-        inline_arg = 'app_name = crate::get_install_app_name())'
-        if multiline_arg in block:
-            block = block.replace(
-                multiline_arg,
-                'app_name = crate::get_install_app_name(),\n'
-                '    display_name = crate::get_app_name(),\n)',
-                1,
-            )
-        elif inline_arg in block:
-            block = block.replace(
-                inline_arg,
-                'app_name = crate::get_install_app_name(), '
-                'display_name = crate::get_app_name())',
-                1,
-            )
-        else:
+        display_pos = -1
+        for variant in display_variants:
+            display_pos = block.find(variant)
+            if display_pos != -1:
+                block = block.replace(variant, variant.replace("{app_name}", "{display_name}"), 1)
+                break
+        if display_pos == -1:
+            raise RuntimeError(f"Could not find Windows service display name in {start}")
+        # Add the display_name named argument only to the format! that uses it
+        # (the next app_name argument after the DisplayName), whatever the
+        # surrounding formatting. Other format! calls must not get an unused arg.
+        arg = "app_name = crate::get_install_app_name()"
+        arg_pos = block.find(arg, display_pos)
+        if arg_pos == -1:
             raise RuntimeError(f"Could not find Windows service identity argument in {start}")
+        arg_end = arg_pos + len(arg)
+        block = (
+            block[:arg_end]
+            + ", display_name = crate::get_app_name()"
+            + block[arg_end:]
+        )
         windows_text = windows_text[:begin] + block + windows_text[finish:]
     windows.write_text(windows_text, encoding="utf-8")
 
