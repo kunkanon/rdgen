@@ -155,16 +155,22 @@ jobs:
       - name: Install dependencies
         uses: nick-fields/retry@v4
         with:
-          timeout_minutes: 15
+          # Must stay larger than the inner `timeout` values below: if the action itself
+          # has to kill a sudo-owned apt process it crashes with "kill EPERM" and the
+          # retry never happens.
+          timeout_minutes: 20
           max_attempts: 3
           retry_wait_seconds: 30
           shell: bash
           command: |
-            # Fail fast on a stalled mirror and let the next attempt resume (apt keeps
-            # already-downloaded .debs), instead of burning one 40 min attempt.
+            # The azure.archive.ubuntu.com mirror is sometimes throttled to a crawl
+            # (it can take 15+ min for ~100 MB). Use the main archive instead, fail fast
+            # on a stalled mirror and let the next attempt resume (apt keeps
+            # already-downloaded .debs).
             echo 'Acquire::Retries "5"; Acquire::http::Timeout "30"; Acquire::https::Timeout "30";' | sudo tee /etc/apt/apt.conf.d/80-retries >/dev/null
-            sudo apt-get update
-            sudo apt-get install -y \
+            sudo sed -i 's|azure.archive.ubuntu.com|archive.ubuntu.com|g' /etc/apt/sources.list /etc/apt/sources.list.d/* 2>/dev/null || true
+            sudo timeout 180 apt-get update
+            sudo timeout 600 apt-get install -y \
                  clang \
                  cmake \
                  curl \
